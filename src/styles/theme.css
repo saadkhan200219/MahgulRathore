@@ -1,0 +1,84 @@
+:root {
+  /* ===== Brand Colors — Black + Burgundy (from logo) ===== */
+  --color-primary: #0a0a0a;
+  --color-primary-hover: #2b2b2b;
+  --color-accent: #6b1f2a;          /* deep burgundy from the rose */
+  --color-accent-light: #8f3341;
+  --color-accent-dark: #4a141d;
+
+  /* ===== Neutrals ===== */
+  --color-bg: #ffffff;
+  --color-bg-subtle: #fafafa;
+  --color-bg-muted: #f0f0f0;
+  --color-bg-inverse: #0a0a0a;
+
+  --color-text: #0a0a0a;
+  --color-text-muted: #6b6b6b;
+  --color-text-subtle: #a3a3a3;
+  --color-text-inverse: #ffffff;
+
+  --color-border: #e5e5e5;
+  --color-border-strong: #d4d4d4;
+
+  /* ===== Status Colors ===== */
+  --color-success: #16a34a;
+  --color-error: #dc2626;
+  --color-warning: #d97706;
+  --color-info: #2563eb;
+
+  /* ===== Typography ===== */
+  /* --font-cormorant / --font-inter are set by next/font in src/app/layout.tsx (on <html>).
+     next/font generates hashed family names, so the literal "Cormorant Garamond" never matched
+     anything — these variables are what actually load the brand fonts. */
+  --font-heading: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-body: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-base: 1rem;
+  --text-lg: 1.125rem; --text-xl: 1.25rem; --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem; --text-4xl: 2.25rem; --text-5xl: 3rem; --text-6xl: 3.75rem;
+
+  /* ===== Spacing ===== */
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem;
+  --space-6: 1.5rem; --space-8: 2rem; --space-12: 3rem; --space-16: 4rem;
+  --space-24: 6rem; --space-32: 8rem;
+
+  /* ===== Radius ===== */
+  --radius-sm: 0.125rem; --radius-md: 0.25rem; --radius-lg: 0.5rem; --radius-full: 9999px;
+
+  /* ===== Shadows ===== */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.14);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.24);
+
+  /* ===== Layout ===== */
+  --container-max: 1400px;
+  --header-height: 5rem;
+
+  /* ===== Transitions ===== */
+  --transition-fast: 150ms ease;
+  --transition-base: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 400ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ===== Motion (storefront) =====
+     One easing + a small set of durations used by every storefront animation, so motion feels
+     like one consistent brand language rather than a mix of defaults. */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 200ms;
+  --duration-base: 350ms;
+  --duration-slow: 600ms;
+  --duration-reveal: 900ms;
+
+  /* ===== Z-index ===== */
+  --z-dropdown: 100; --z-sticky-header: 200; --z-overlay: 300; --z-modal: 400; --z-toast: 500;
+}
+/* Dark mode hook — ready for later, not activated yet */
+[data-theme="dark"] {
+  --color-bg: #121212;
+  --color-bg-subtle: #1a1a1a;
+  --color-bg-muted: #222222;
+  --color-text: #f0f0f0;
+  --color-text-muted: #b0b0b0;
+  --color-border: #333333;
+}

@@ -1,0 +1,68 @@
+import { NextRequest, NextResponse } from "next/server";
+import { jwtVerify } from "jose";
+
+const ACCESS_SECRET = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET!);
+
+async function verifyToken(token: string) {
+  try {
+    const { payload } = await jwtVerify(token, ACCESS_SECRET);
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function redirectToLogin(req: NextRequest, pathname: string) {
+  const loginUrl = new URL("/login", req.url);
+  loginUrl.searchParams.set("redirect", pathname);
+  return NextResponse.redirect(loginUrl);
+}
+
+export async function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const token = req.cookies.get("accessToken")?.value;
+  const payload = token ? await verifyToken(token) : null;
+
+  // Protect /admin/*
+  if (pathname.startsWith("/admin")) {
+    if (!payload || payload.role !== "ADMIN") {
+      return redirectToLogin(req, pathname);
+    }
+  }
+
+  // Protect /profile/* and /orders/* — any logged-in user (customer or admin)
+  if (pathname.startsWith("/profile") || pathname.startsWith("/orders")) {
+    if (!payload) {
+      return redirectToLogin(req, pathname);
+    }
+  }
+
+  // Protect /checkout — any logged-in user, preserve intent through login
+  if (pathname === "/checkout") {
+    if (!payload) {
+      return redirectToLogin(req, pathname);
+    }
+  }
+
+  // Redirect logged-in users away from /login and /register
+  if (pathname === "/login" || pathname === "/register") {
+    if (payload) {
+      const redirectParam = req.nextUrl.searchParams.get("redirect");
+      const dest = redirectParam || (payload.role === "ADMIN" ? "/admin/dashboard" : "/");
+      return NextResponse.redirect(new URL(dest, req.url));
+    }
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: [
+    "/admin/:path*",
+    "/profile/:path*",
+    "/orders/:path*",
+    "/checkout",
+    "/login",
+    "/register",
+  ],
+};

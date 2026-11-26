@@ -39,3 +39,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local tooling / generated code (the server runs `prisma generate` itself)
+/.claude/
+/src/generated/
+
+# customer uploads live only on the server
+/public/uploads/
+
+# client documents — not part of the code
+/List of Designs*.docx
+/MahgulRathore-SRS.md

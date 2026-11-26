@@ -1,26 +1,246 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "../styles/theme.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+
+* {
+  box-sizing: border-box;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Tailwind v4's preflight resets buttons to `cursor: default`, so clickable things were
+   inconsistent. In the base layer, so explicit utilities (cursor-not-allowed, cursor-grab…) still win. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  input:disabled {
+    cursor: not-allowed;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+}
+
+@theme {
+  --color-bg: var(--color-bg);
+  --color-text: var(--color-text);
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-accent: var(--color-accent);
+  --color-accent-light: var(--color-accent-light);
+  --color-accent-dark: var(--color-accent-dark);
+
+  --color-bg-subtle: var(--color-bg-subtle);
+  --color-bg-muted: var(--color-bg-muted);
+  --color-bg-inverse: var(--color-bg-inverse);
+
+  --color-text-muted: var(--color-text-muted);
+  --color-text-subtle: var(--color-text-subtle);
+  --color-text-inverse: var(--color-text-inverse);
+
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-strong);
+
+  --color-success: var(--color-success);
+  --color-error: var(--color-error);
+  --color-warning: var(--color-warning);
+  --color-info: var(--color-info);
+
+  --font-heading: var(--font-heading);
+  --font-body: var(--font-body);
+
+  /* Storefront motion — `ease-out-expo` / `ease-in-out-soft` utilities + named animations. */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+  --animate-kenburns: kenburns 9s ease-out both;
+  --animate-fade-up: fade-up 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade-in: fade-in 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ===== Storefront motion ===== */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+@keyframes kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sheet-in-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes sheet-out-right { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes sheet-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes sheet-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes sheet-in-bottom { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheet-out-bottom { from { transform: translateY(0); } to { transform: translateY(100%); } }
+/* Hero autoplay progress bar — its animationend event advances the slide (see HeroCarousel). */
+@keyframes hero-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes sheet-in-top { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@keyframes sheet-out-top { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* Sheet (drawer) panels — see src/components/ui/sheet.tsx. base-ui sets data-open/data-closed
+   and waits for the closing animation to finish before unmounting. */
+.sheet-backdrop[data-open] { animation: backdrop-in var(--duration-base) var(--ease-out-expo) both; }
+.sheet-backdrop[data-closed] { animation: backdrop-out var(--duration-fast) ease-in both; }
+.sheet-right[data-open] { animation: sheet-in-right var(--duration-slow) var(--ease-out-expo) both; }
+.sheet-right[data-closed] { animation: sheet-out-right var(--duration-base) var(--ease-in-out-soft) both; }
+.sheet-left[data-open] { animation: sheet-in-left var(--duration-slow) var(--ease-out-expo) both; }
+.sheet-left[data-closed] { animation: sheet-out-left var(--duration-base) var(--ease-in-out-soft) both; }
+.sheet-top[data-open] { animation: sheet-in-top var(--duration-slow) var(--ease-out-expo) both; }
+.sheet-top[data-closed] { animation: sheet-out-top var(--duration-base) var(--ease-in-out-soft) both; }
+.sheet-bottom[data-open] { animation: sheet-in-bottom var(--duration-slow) var(--ease-out-expo) both; }
+.sheet-bottom[data-closed] { animation: sheet-out-bottom var(--duration-base) var(--ease-in-out-soft) both; }
+
+/* Skeleton shimmer — neutral greys only, from the existing palette. */
+.skeleton-shimmer {
+  background-color: var(--color-bg-muted);
+  background-image: linear-gradient(90deg, var(--color-bg-muted) 0px, var(--color-bg-subtle) 160px, var(--color-bg-muted) 320px);
+  background-size: 800px 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Reveal-on-scroll — see src/components/ui/reveal.tsx. The hidden state is only applied after
+   hydration (data-reveal="pending"), so server-rendered HTML is always visible without JS. */
+[data-reveal="pending"] {
+  opacity: 0;
+  transform: translateY(28px);
+}
+[data-reveal="shown"] {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--duration-reveal) var(--ease-out-expo),
+    transform var(--duration-reveal) var(--ease-out-expo);
+}
+
+/* Elegant underline that grows from the left on hover — used for nav and text links. */
+.link-underline {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size var(--duration-base) var(--ease-out-expo);
+}
+.link-underline:hover,
+.link-underline:focus-visible,
+.link-underline[aria-current="page"] {
+  background-size: 100% 1px;
+}
+
+/* Order-confirmation check mark: the ring draws, then the tick — see checkout/success. Both
+   paths use pathLength="1" so the dash values are unitless. */
+@keyframes draw-stroke {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+.check-draw-ring,
+.check-draw-tick {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.check-draw-ring { animation: draw-stroke 0.8s var(--ease-out-expo) 0.1s forwards; }
+.check-draw-tick { animation: draw-stroke 0.5s var(--ease-out-expo) 0.75s forwards; }
+
+/* Respect the OS "reduce motion" setting everywhere: effects still resolve to their end state,
+   they just don't animate. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-reveal="pending"] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Infinite scrolling marquee band — see MarqueeBanner component */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.animate-marquee {
+  animation: marquee 28s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Brand scrollbars everywhere (page + any scrollable element, vertical and horizontal):
+   burgundy thumb, square corners. Chromium/Safari use the ::-webkit-scrollbar rules — the
+   standard `scrollbar-color` is deliberately NOT set for them, because once it is set Chromium
+   ignores these rules and falls back to its own (rounded) thumb. Firefox can't square the
+   thumb, so it only gets the colour, via its own @supports block. */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-bg-muted);
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-accent);
+  border-radius: 0;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-accent-light);
+}
+::-webkit-scrollbar-corner {
+  background: var(--color-bg-muted);
+}
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-color: var(--color-accent) var(--color-bg-muted);
+    scrollbar-width: thin;
+  }
+}
+
+/* Hides the scrollbar on horizontally-scrolling rows (category showcase, etc.)
+   while leaving native touch/trackpad/drag scrolling fully intact. */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

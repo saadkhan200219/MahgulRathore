@@ -1,0 +1,382 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  CUSTOMER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum ShippingStatus {
+  UNFULFILLED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  RETURNED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  password     String
+  name         String
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  orders       Order[]
+  addresses    Address[]
+  refreshTokens RefreshToken[]
+  shippingQuotes ShippingQuote[]
+  // One Stripe Customer per user, created lazily on first checkout and reused after — carries
+  // their shipping address so Stripe Tax can calculate without a second address form.
+  stripeCustomerId String? @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Address {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label             String   @default("Default") // e.g. "Home", "Work"
+  fullName          String
+  phone             String
+  addressLine1      String
+  addressLine2      String?
+  city              String
+  state             String?
+  postalCode        String?
+  country           String
+  isDefaultShipping Boolean  @default(false)
+  isDefaultBilling  Boolean  @default(false)
+  orders            Order[]
+  shippingQuotes    ShippingQuote[]
+  // Set when a customer "deletes" an address that past orders/quotes still point to. The row has
+  // to stay (order history needs it) but it no longer shows in their address book.
+  deletedAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("addresses")
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  message   String
+  createdAt DateTime @default(now())
+
+  @@map("contact_messages")
+}
+
+model NewsletterSubscriber {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("newsletter_subscribers")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  imageUrl    String?
+  isActive    Boolean   @default(true)
+  products    Product[]
+
+  // Two-level tree: a main category (parentId = null) can hold many sub-categories.
+  // Sub-categories can't have children of their own — the API enforces that.
+  // Restrict: a main category can't be deleted while it still has sub-categories.
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Category[] @relation("CategoryTree")
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Product {
+  id            String           @id @default(cuid())
+  name          String
+  slug          String           @unique
+  description   String?
+  images        String[]
+  categoryId    String?
+  category      Category?        @relation(fields: [categoryId], references: [id])
+  // collectionId will be added later as an optional field — no other model needs to change
+  basePrice     Decimal          @db.Decimal(10, 2)
+  comparePrice  Decimal?         @db.Decimal(10, 2)
+  costPrice     Decimal?         @db.Decimal(10, 2)
+  status        String           @default("draft") // draft | active | archived
+  tags          String[]
+  variants      ProductVariant[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  isFeatured    Boolean          @default(false)
+  isNewArrival  Boolean          @default(false)
+  // Per-size garment measurements in inches, shared by every color of that size, e.g.
+  // { "M": { "chest": 40, "shoulder": 18, "sleeves": 25, "length": 28 }, "L": { ... } }
+  // Optional and additive: null/{} simply means "no size chart" and nothing else changes.
+  sizeChart     Json?
+  // Ounces — EasyPost's native parcel-weight unit. Generic default until the client refines it
+  // per product from the admin form; needed to get real shipping rates at checkout.
+  weightOz      Int              @default(16)
+
+  @@map("products")
+}
+
+model ProductVariant {
+  id         String      @id @default(cuid())
+  productId  String
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku        String      @unique
+  size       String
+  color      String
+  // Packed weight of THIS variant in ounces, used for shipping rates. Optional: null = use the
+  // product's own weightOz (so existing variants keep working untouched). Set it when sizes weigh
+  // differently, e.g. an XL hoodie heavier than an S.
+  weightOz   Int?
+  // DEPRECATED — superseded by per-warehouse rows in VariantStock, which are now the source of
+  // truth for stock. Kept only so the one-time inventory setup (POST /api/admin/inventory/setup)
+  // has a legacy value to migrate into the default warehouse; the app no longer reads or writes
+  // this column otherwise. Safe to drop in a later migration once that setup has been run and
+  // /admin/inventory looks right.
+  stock         Int         @default(0)
+  priceOverride Decimal?    @db.Decimal(10, 2) // null = use product.basePrice
+  orderItems    OrderItem[]
+  stockEntries  VariantStock[]
+  stockAdjustments StockAdjustment[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([productId, size, color])
+  @@map("product_variants")
+}
+
+model Warehouse {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "San Francisco Warehouse"
+  code      String   @unique // short internal code, e.g. "SF-1" — shown anywhere space is tight
+  // Full street address isn't known yet for either warehouse — every address field is optional
+  // on purpose so city/state can be recorded now and the rest filled in later without a migration.
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  state        String?
+  postalCode   String?
+  country      String   @default("US")
+  // Inactive warehouses are excluded from "available to sell" stock totals but their rows and
+  // history are kept (same soft-hide pattern as Category.isActive) — never hard-delete a
+  // warehouse that has ever held stock; deactivate it instead.
+  isActive  Boolean  @default(true)
+  // Exactly one warehouse is default at a time (enforced in the API). Used only to pick where a
+  // brand-new warehouse's backfill or a legacy stock migration lands — not read anywhere else.
+  isDefault Boolean  @default(false)
+  stockEntries VariantStock[]
+  adjustments  StockAdjustment[]
+  shipments    Shipment[]
+  orderItemAllocations OrderItemAllocation[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("warehouses")
+}
+
+// One row per (variant, warehouse) pair — the actual source of truth for stock. A product's
+// total available stock is the sum of its variant's rows across active warehouses, computed
+// on read (see src/lib/inventory.ts); it is never stored as a separate number anywhere.
+model VariantStock {
+  id          String         @id @default(cuid())
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  warehouseId String
+  warehouse   Warehouse      @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  quantity    Int            @default(0)
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([variantId, warehouseId])
+  @@index([warehouseId])
+  @@map("variant_stock")
+}
+
+// Append-only audit trail: every change to a VariantStock quantity, however it happened, is
+// logged here as a signed delta. Lets support/admin answer "why is this out of stock" or
+// "did that return actually restock" instead of guessing. See src/lib/inventory.ts for the
+// conventional `reason` values (kept a plain string, same convention as Product.status).
+model StockAdjustment {
+  id          String         @id @default(cuid())
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  warehouseId String
+  warehouse   Warehouse      @relation(fields: [warehouseId], references: [id])
+  delta       Int            // positive = stock added, negative = stock removed
+  reason      String
+  note        String?
+  createdAt   DateTime       @default(now())
+
+  @@index([variantId])
+  @@index([warehouseId])
+  @@map("stock_adjustments")
+}
+
+model Order {
+  id                    String         @id @default(cuid())
+  orderNumber           String         @unique
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id])
+  status                OrderStatus    @default(PENDING)
+  paymentStatus         PaymentStatus  @default(UNPAID)
+  shippingStatus        ShippingStatus @default(UNFULFILLED)
+  subtotalCents         Int
+  shippingCostCents     Int            @default(0)
+  taxAmountCents        Int            @default(0)
+  totalCents            Int
+  shippingAddressId     String
+  shippingAddress       Address        @relation(fields: [shippingAddressId], references: [id])
+  stripePaymentIntentId String?        @unique
+  // Set as soon as the Checkout Session is created (before payment) — lets `checkout.session.expired`
+  // find and cancel this order without ever having a PaymentIntent to key off of.
+  stripeCheckoutSessionId String?      @unique
+  items                 OrderItem[]
+  shipments             Shipment[]
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id              String         @id @default(cuid())
+  orderId         String
+  order           Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId       String
+  variant         ProductVariant @relation(fields: [variantId], references: [id])
+  quantity        Int
+  unitPriceCents  Int
+  totalPriceCents Int
+  allocations     OrderItemAllocation[]
+
+  @@map("order_items")
+}
+
+// The frozen result of a shipping-rate lookup at checkout time — referenced by id when the
+// Checkout Session is created, instead of ever trusting a client-submitted shipping price.
+// `legs`/`itemsSnapshot` are kept as Json (not normalized tables) since this is transient,
+// expiring data, not a reporting table — same convention as Product.sizeChart.
+model ShippingQuote {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id])
+  addressId          String
+  address            Address  @relation(fields: [addressId], references: [id])
+  // Canonicalized (deduped, sorted) [{variantId, quantity}] — see src/lib/types/shipping.ts.
+  itemsSnapshot      Json
+  // [{warehouseId, items:[{variantId,quantity}], easypostShipmentId, easypostRateId, carrier,
+  //   service, amountCents, estDeliveryDays}] — one entry per shipment leg (1 normally, 2 if split).
+  legs               Json
+  totalShippingCents Int
+  status             String   @default("active") // active | consumed | expired
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+
+  @@index([userId])
+  @@map("shipping_quotes")
+}
+
+enum ShipmentStatus {
+  PENDING_PURCHASE
+  PURCHASED
+  PRE_TRANSIT
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  EXCEPTION
+}
+
+// One row per actually-purchased shipment leg (1 normally, 2 if the order was split across
+// warehouses). Restrict, not Cascade, from Order: this represents real money spent on a label
+// plus a real carrier tracking number — there's no order-delete feature today, but a purchased
+// shipment must never silently vanish if one is ever added.
+model Shipment {
+  id                 String         @id @default(cuid())
+  orderId            String
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  warehouseId        String
+  warehouse          Warehouse      @relation(fields: [warehouseId], references: [id])
+  easypostShipmentId String
+  easypostRateId     String?
+  trackingCode       String?
+  carrier            String?
+  service            String?
+  labelUrl           String?
+  amountCents        Int
+  status             ShipmentStatus @default(PENDING_PURCHASE)
+  // e.g. records an absorbed rate difference if the quoted rate expired by purchase time.
+  note               String?
+  purchasedAt        DateTime?
+  allocations        OrderItemAllocation[]
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([orderId])
+  @@index([warehouseId])
+  @@map("shipments")
+}
+
+// Links an order item's quantity to the warehouse/shipment that fulfills it. Needed because a
+// single line item's quantity can itself be split across both warehouses. The warehouse split is
+// already frozen in ShippingQuote.legs by the time these rows are created, so `shipment` is
+// always known up front — never created with a null shipment and backfilled later.
+model OrderItemAllocation {
+  id          String    @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  // Denormalized alongside shipment.warehouseId for query convenience — must always match it.
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  shipmentId  String
+  shipment    Shipment  @relation(fields: [shipmentId], references: [id])
+  quantity    Int
+
+  @@index([orderItemId])
+  @@index([warehouseId])
+  @@index([shipmentId])
+  @@map("order_item_allocations")
+}
