@@ -10,7 +10,7 @@ export function BrandStory() {
       <div className="mx-auto grid max-w-[var(--container-max)] grid-cols-1 items-center gap-12 px-5 py-20 md:grid-cols-12 md:gap-16 md:px-8 md:py-28">
         <div className="relative order-2 aspect-[4/5] w-full overflow-hidden bg-bg-muted md:order-1 md:col-span-6">
           <ParallaxImage
-            src="/brand-story.jpg"
+            src="/brand-story-v2.jpg"
             alt="Mahgul Rathore — the people and craft behind the brand"
             sizes="(max-width: 768px) 100vw, 50vw"
             strength={0.06}

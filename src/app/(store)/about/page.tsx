@@ -51,7 +51,7 @@ export default function AboutPage() {
           </p>
         </div>
         <div className="relative min-h-[60vh] overflow-hidden bg-bg-muted">
-          <Image src="/brand-story.jpg" alt="Mahgul Rathore — brand story" fill priority sizes="(min-width: 768px) 50vw, 100vw" className="object-cover animate-kenburns" />
+          <Image src="/brand-story-v2.jpg" alt="Mahgul Rathore — brand story" fill priority sizes="(min-width: 768px) 50vw, 100vw" className="object-cover animate-kenburns" />
         </div>
       </section>
 
