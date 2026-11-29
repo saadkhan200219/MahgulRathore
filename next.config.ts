@@ -7,6 +7,25 @@ const nextConfig: NextConfig = {
   // require() for it at runtime instead, which resolves that pattern fine (it's only ever used
   // server-side — API routes / webhooks — never in client code, so this is safe).
   serverExternalPackages: ["@easypost/api"],
+  // Don't advertise the framework in an X-Powered-By header.
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // The site is HTTPS-only: browsers remember that for a year and never try plain http.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          // No other site may embed these pages in a frame (stops clickjacking).
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+        ],
+      },
+    ];
+  },
   images: {
     // Optimizer ON: serves resized AVIF/WebP per device instead of full 2000px originals — the
     // biggest single Core Web Vitals win for an image-heavy store. It was switched off earlier

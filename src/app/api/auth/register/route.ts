@@ -2,15 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { z } from "zod";
+import { hitIp, tooManyRequests } from "@/lib/rate-limit";
 
 const schema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
-  password: z.string().min(6),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().email().max(254),
+  password: z.string().min(6).max(200),
 });
 
 export async function POST(req: NextRequest) {
   try {
+    // Throttles scripted mass sign-ups: 10 registrations per IP per hour.
+    if (!hitIp(req, "register", 10, 60 * 60 * 1000)) return tooManyRequests();
+
     const body = await req.json();
     const data = schema.parse(body);
 

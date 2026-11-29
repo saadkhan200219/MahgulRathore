@@ -195,6 +195,22 @@ function toSummary(quote: { id: string; legs: unknown; totalShippingCents: numbe
   };
 }
 
+/**
+ * Only products that are live in the store can be bought. Without this, a draft or archived
+ * product could still be ordered by calling the checkout APIs directly with its variant id.
+ */
+export async function assertPurchasable(variantIds: string[]) {
+  const variants = await prisma.productVariant.findMany({
+    where: { id: { in: variantIds } },
+    select: { id: true, product: { select: { status: true } } },
+  });
+  const unavailable = variantIds.length !== new Set(variants.map((v) => v.id)).size ||
+    variants.some((v) => v.product.status !== "active");
+  if (unavailable) {
+    throw new ShippingError("One of the items in your cart is no longer available", 409);
+  }
+}
+
 /** Computes and persists a shipping quote for a cart + address. Nothing is charged or reserved yet. */
 export async function createShippingQuote(
   userId: string,
@@ -204,8 +220,10 @@ export async function createShippingQuote(
   const canonical = canonicalizeItems(items);
   if (canonical.length === 0) throw new ShippingError("Your cart is empty");
 
-  const address = await prisma.address.findFirst({ where: { id: addressId, userId } });
+  const address = await prisma.address.findFirst({ where: { id: addressId, userId, deletedAt: null } });
   if (!address) throw new ShippingError("Address not found", 404);
+
+  await assertPurchasable(canonical.map((i) => i.variantId));
 
   const resolution = await resolveFulfillment(canonical);
   if (!resolution.ok) {

@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { stripe } from "@/lib/stripe";
 import { requireAuth } from "@/lib/auth-guard";
-import { redeemQuote, markQuoteConsumed, ShippingError } from "@/lib/shipping";
+import { assertPurchasable, redeemQuote, markQuoteConsumed, ShippingError } from "@/lib/shipping";
+import { hit, tooManyRequests } from "@/lib/rate-limit";
+import { canonicalizeItems } from "@/lib/types/shipping";
 import { generateOrderNumber } from "@/lib/order-number";
 import { CLOTHING_TAX_CODE, SHIPPING_TAX_CODE } from "@/lib/tax-codes";
 import type { QuoteLeg } from "@/lib/types/shipping";
@@ -12,7 +14,10 @@ import { withColor } from "@/lib/variant-label";
 const bodySchema = z.object({
   addressId: z.string(),
   quoteId: z.string(),
-  items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
+  items: z
+    .array(z.object({ variantId: z.string().max(64), quantity: z.number().int().positive().max(999) }))
+    .min(1)
+    .max(50),
 });
 
 function absoluteImageUrl(image: string | undefined): string | undefined {
@@ -26,14 +31,21 @@ function absoluteImageUrl(image: string | undefined): string | undefined {
 export async function POST(req: NextRequest) {
   try {
     const auth = requireAuth(req);
+    if (!hit(`checkout-session:${auth.userId}`, 20, 10 * 60 * 1000)) return tooManyRequests();
     const body = await req.json();
-    const data = bodySchema.parse(body);
+    const parsed = bodySchema.parse(body);
+    // Merge repeated variant ids into one line, the same way the quote was computed — otherwise
+    // order lines and warehouse allocations could disagree.
+    const data = { ...parsed, items: canonicalizeItems(parsed.items) };
 
-    const address = await prisma.address.findFirst({ where: { id: data.addressId, userId: auth.userId } });
+    const address = await prisma.address.findFirst({
+      where: { id: data.addressId, userId: auth.userId, deletedAt: null },
+    });
     if (!address) {
       return NextResponse.json({ error: "Address not found" }, { status: 404 });
     }
 
+    await assertPurchasable(data.items.map((i) => i.variantId));
     const quote = await redeemQuote(data.quoteId, auth.userId, data.items);
     if (quote.addressId !== data.addressId) {
       return NextResponse.json({ error: "Address doesn't match this shipping quote — please re-calculate shipping" }, { status: 409 });

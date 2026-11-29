@@ -31,6 +31,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       select: { id: true, name: true, email: true, isActive: true },
     });
 
+    // Deactivating ends the customer's sessions: their refresh tokens are revoked, so they're
+    // signed out within the access token's 15-minute lifetime.
+    if (!isActive) {
+      await prisma.refreshToken.deleteMany({ where: { userId: id } });
+    }
+
     return NextResponse.json(updated);
   } catch (err) {
     if (err instanceof z.ZodError) {

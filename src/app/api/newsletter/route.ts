@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { hitIp, tooManyRequests } from "@/lib/rate-limit";
 
 const schema = z.object({
-  email: z.string().email(),
+  email: z.string().email().max(254),
 });
 
 export async function POST(req: NextRequest) {
   try {
+    // Flood guard: 10 sign-ups per IP per hour.
+    if (!hitIp(req, "newsletter", 10, 60 * 60 * 1000)) return tooManyRequests();
     const body = await req.json();
     const { email } = schema.parse(body);
 

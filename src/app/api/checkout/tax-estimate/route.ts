@@ -5,12 +5,16 @@ import { requireAuth } from "@/lib/auth-guard";
 import { CLOTHING_TAX_CODE, SHIPPING_TAX_CODE } from "@/lib/tax-codes";
 import { itemsMatch, type CartLineItem } from "@/lib/types/shipping";
 import { z } from "zod";
+import { hit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   quoteId: z.string(),
-  items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
+  items: z
+    .array(z.object({ variantId: z.string().max(64), quantity: z.number().int().positive().max(999) }))
+    .min(1)
+    .max(50),
 });
 
 type Row = { name: string; ratePercent: string; amountCents: number };
@@ -25,6 +29,7 @@ type Row = { name: string; ratePercent: string; amountCents: number };
 export async function POST(req: NextRequest) {
   try {
     const auth = requireAuth(req);
+    if (!hit(`tax-estimate:${auth.userId}`, 60, 10 * 60 * 1000)) return NextResponse.json({ available: false });
     const data = bodySchema.parse(await req.json());
 
     const quote = await prisma.shippingQuote.findFirst({ where: { id: data.quoteId, userId: auth.userId } });

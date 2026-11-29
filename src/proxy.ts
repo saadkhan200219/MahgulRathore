@@ -5,7 +5,7 @@ const ACCESS_SECRET = new TextEncoder().encode(process.env.JWT_ACCESS_SECRET!);
 
 async function verifyToken(token: string) {
   try {
-    const { payload } = await jwtVerify(token, ACCESS_SECRET);
+    const { payload } = await jwtVerify(token, ACCESS_SECRET, { algorithms: ["HS256"] });
     return payload;
   } catch {
     return null;
@@ -48,7 +48,12 @@ export async function proxy(req: NextRequest) {
   if (pathname === "/login" || pathname === "/register") {
     if (payload) {
       const redirectParam = req.nextUrl.searchParams.get("redirect");
-      const dest = redirectParam || (payload.role === "ADMIN" ? "/admin/dashboard" : "/");
+      // Same-site paths only — otherwise ?redirect=https://evil.example would be an open redirect.
+      const safe =
+        redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//") && !redirectParam.startsWith("/\\")
+          ? redirectParam
+          : null;
+      const dest = safe || (payload.role === "ADMIN" ? "/admin/dashboard" : "/");
       return NextResponse.redirect(new URL(dest, req.url));
     }
   }

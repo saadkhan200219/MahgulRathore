@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyRefreshToken, signAccessToken } from "@/lib/jwt";
+import { authCookieBase, ACCESS_COOKIE_MAX_AGE } from "@/lib/auth-cookies";
 
 export async function POST(req: NextRequest) {
   const refreshToken = req.cookies.get("refreshToken")?.value;
@@ -9,27 +10,30 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const payload = verifyRefreshToken(refreshToken);
+    verifyRefreshToken(refreshToken);
 
-    const stored = await prisma.refreshToken.findUnique({ where: { token: refreshToken } });
+    const stored = await prisma.refreshToken.findUnique({
+      where: { token: refreshToken },
+      include: { user: { select: { id: true, email: true, role: true, isActive: true } } },
+    });
     if (!stored || stored.expiresAt < new Date()) {
       return NextResponse.json({ error: "Refresh token expired" }, { status: 401 });
     }
+    // The new access token carries the user's CURRENT account state, never what was true when
+    // they logged in: a deactivated account stops here, and a role change takes effect.
+    if (!stored.user.isActive) {
+      await prisma.refreshToken.deleteMany({ where: { userId: stored.user.id } });
+      return NextResponse.json({ error: "Account is inactive" }, { status: 401 });
+    }
 
     const accessToken = signAccessToken({
-      userId: payload.userId,
-      email: payload.email,
-      role: payload.role,
+      userId: stored.user.id,
+      email: stored.user.email,
+      role: stored.user.role,
     });
 
     const res = NextResponse.json({ accessToken });
-    res.cookies.set("accessToken", accessToken, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-      maxAge: 15 * 60,
-      path: "/",
-    });
+    res.cookies.set("accessToken", accessToken, { ...authCookieBase, maxAge: ACCESS_COOKIE_MAX_AGE });
 
     return res;
   } catch {

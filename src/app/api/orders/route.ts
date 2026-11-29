@@ -9,7 +9,8 @@ export async function GET(req: NextRequest) {
     const orders = await prisma.order.findMany({
       where: { userId: auth.userId },
       include: {
-        items: { include: { variant: { include: { product: true } } } },
+        // costPrice is internal (what the store paid) — never send it to customers.
+        items: { include: { variant: { include: { product: { omit: { costPrice: true } } } } } },
         shippingAddress: true,
       },
       orderBy: { createdAt: "desc" },

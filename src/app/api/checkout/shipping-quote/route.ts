@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { createShippingQuote, ShippingError } from "@/lib/shipping";
 import { z } from "zod";
+import { hit, tooManyRequests } from "@/lib/rate-limit";
 
 // Always calculates live rates — never cached/prerendered.
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   addressId: z.string(),
-  items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
+  items: z
+    .array(z.object({ variantId: z.string().max(64), quantity: z.number().int().positive().max(999) }))
+    .min(1)
+    .max(50),
 });
 
 // Requires login (no guest checkout, enforced server-side here too, not just by proxy.ts).
@@ -17,6 +21,7 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const auth = requireAuth(req);
+    if (!hit(`shipping-quote:${auth.userId}`, 30, 10 * 60 * 1000)) return tooManyRequests();
     const body = await req.json();
     const data = bodySchema.parse(body);
 

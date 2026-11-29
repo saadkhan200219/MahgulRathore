@@ -5,9 +5,9 @@ import { verifyPassword, hashPassword } from "@/lib/password";
 import { z } from "zod";
 
 const updateSchema = z.object({
-  name: z.string().min(2).optional(),
-  currentPassword: z.string().optional(),
-  newPassword: z.string().min(6).optional(),
+  name: z.string().trim().min(2).max(100).optional(),
+  currentPassword: z.string().max(200).optional(),
+  newPassword: z.string().min(6).max(200).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -65,6 +65,15 @@ export async function PUT(req: NextRequest) {
       data: updateData,
       select: { id: true, name: true, email: true, role: true },
     });
+
+    // A password change signs out every OTHER session (e.g. a stolen login on another device);
+    // this browser's own session is kept.
+    if (updateData.password) {
+      const current = req.cookies.get("refreshToken")?.value;
+      await prisma.refreshToken.deleteMany({
+        where: { userId: auth.userId, ...(current ? { token: { not: current } } : {}) },
+      });
+    }
 
     return NextResponse.json(updated);
   } catch (err) {
