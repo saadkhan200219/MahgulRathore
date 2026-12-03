@@ -65,6 +65,9 @@ interface OrderDetail {
     carrier: string | null;
     service: string | null;
     trackingCode: string | null;
+    trackingUrl: string | null;
+    estDeliveryDate: string | null;
+    trackingEvents: { message: string; at: string | null }[] | null;
     labelUrl: string | null;
     note: string | null;
     warehouse: { name: string };
@@ -229,6 +232,20 @@ export default function AdminOrderDetailPage() {
                         </>
                       )}
                     </p>
+                    {s.estDeliveryDate && (
+                      <p className="text-sm text-text-muted">
+                        Estimated delivery:{" "}
+                        {new Date(s.estDeliveryDate).toLocaleDateString("en-US", { timeZone: "UTC" })}
+                      </p>
+                    )}
+                    {s.trackingEvents && s.trackingEvents.length > 0 && (
+                      <p className="text-sm text-text-muted">Latest: {s.trackingEvents[0].message}</p>
+                    )}
+                    {s.trackingUrl && (
+                      <a href={s.trackingUrl} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+                        Open tracking
+                      </a>
+                    )}
                     {s.note && <p className="mt-1 text-sm text-[var(--color-warning)]">{s.note}</p>}
                   </div>
                 ))}

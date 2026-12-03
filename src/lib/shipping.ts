@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { easypost } from "@/lib/easypost";
+import { syncOrderShippingStatus } from "@/lib/tracking";
 import { resolveFulfillment } from "@/lib/fulfillment";
 import { canonicalizeItems } from "@/lib/types/shipping";
 import type { CartLineItem, FulfillmentPlan, QuoteLeg, ShippingQuoteSummary } from "@/lib/types/shipping";
@@ -312,44 +313,59 @@ export async function buyShipmentLeg(
 ): Promise<void> {
   const record = await prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
 
+  // Buying and recording are deliberately separate: only a failed BUY may fall through to a
+  // re-quote. If saving a bought label failed inside the same try, a second label would be bought.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let bought: any;
+  let note: string | undefined;
+
   try {
     // .buy()'s second argument is a rate id (string) or a full rate object — never a partial
     // { id } shape. record.easypostRateId is nullable in the schema defensively; in practice
     // it's always set at creation time, but guard anyway and fall through to the re-quote path.
     if (!record.easypostRateId) throw new Error("No rate stored for this shipment");
-    const bought = await easypost.Shipment.buy(record.easypostShipmentId, record.easypostRateId);
-    await applyPurchaseResult(shipmentId, bought);
-    return;
+    bought = await easypost.Shipment.buy(record.easypostShipmentId, record.easypostRateId);
   } catch (firstError) {
     console.error(`Shipment ${shipmentId}: buy with stored rate failed, re-quoting`, firstError);
+
+    try {
+      const totalOz = requote.items.reduce(
+        (sum, item) => sum + (requote.weightByVariant.get(item.variantId) ?? 16) * item.quantity,
+        0
+      );
+      const freshShipment = await easypost.Shipment.create({
+        from_address: warehouseToEasyPostAddress(requote.warehouse),
+        to_address: requote.toAddress,
+        parcel: { weight: Math.max(1, totalOz) },
+      });
+      const cheapest = cheapestRate(freshShipment.rates);
+      if (!cheapest) throw new Error("No rates available on re-quote");
+
+      const newAmountCents = Math.round(parseFloat(cheapest.rate) * 100);
+      bought = await easypost.Shipment.buy(freshShipment.id, cheapest.id);
+      note =
+        newAmountCents > record.amountCents
+          ? `Original rate expired. Actual cost was USD ${(newAmountCents / 100).toFixed(2)} vs the USD ${(record.amountCents / 100).toFixed(2)} charged — difference absorbed.`
+          : "Original rate expired; re-quoted at purchase time.";
+    } catch (secondError) {
+      console.error(`Shipment ${shipmentId}: re-quote and buy also failed — needs manual retry`, secondError);
+      await prisma.shipment.update({
+        where: { id: shipmentId },
+        data: { note: "Automatic label purchase failed twice. Needs manual retry from the order page." },
+      });
+      return;
+    }
   }
 
   try {
-    const totalOz = requote.items.reduce(
-      (sum, item) => sum + (requote.weightByVariant.get(item.variantId) ?? 16) * item.quantity,
-      0
-    );
-    const freshShipment = await easypost.Shipment.create({
-      from_address: warehouseToEasyPostAddress(requote.warehouse),
-      to_address: requote.toAddress,
-      parcel: { weight: Math.max(1, totalOz) },
-    });
-    const cheapest = cheapestRate(freshShipment.rates);
-    if (!cheapest) throw new Error("No rates available on re-quote");
-
-    const newAmountCents = Math.round(parseFloat(cheapest.rate) * 100);
-    const bought = await easypost.Shipment.buy(freshShipment.id, cheapest.id);
-    const note =
-      newAmountCents > record.amountCents
-        ? `Original rate expired. Actual cost was USD ${(newAmountCents / 100).toFixed(2)} vs the USD ${(record.amountCents / 100).toFixed(2)} charged — difference absorbed.`
-        : "Original rate expired; re-quoted at purchase time.";
     await applyPurchaseResult(shipmentId, bought, note);
-  } catch (secondError) {
-    console.error(`Shipment ${shipmentId}: re-quote and buy also failed — needs manual retry`, secondError);
-    await prisma.shipment.update({
-      where: { id: shipmentId },
-      data: { note: "Automatic label purchase failed twice. Needs manual retry from the order page." },
-    });
+    await syncOrderShippingStatus(record.orderId);
+  } catch (saveError) {
+    // The label IS bought — log everything needed to record it by hand; never buy again here.
+    console.error(
+      `Shipment ${shipmentId}: label bought (EasyPost ${bought?.id}, tracking ${bought?.tracking_code}) but saving it failed`,
+      saveError
+    );
   }
 }
 
@@ -358,7 +374,11 @@ async function applyPurchaseResult(shipmentId: string, bought: any, note?: strin
   await prisma.shipment.update({
     where: { id: shipmentId },
     data: {
+      // Differs from the quoted shipment when the label was bought on a re-quote.
+      easypostShipmentId: bought.id ?? undefined,
       trackingCode: bought.tracking_code ?? null,
+      trackingUrl: bought.tracker?.public_url ?? null,
+      estDeliveryDate: bought.tracker?.est_delivery_date ? new Date(bought.tracker.est_delivery_date) : null,
       carrier: bought.selected_rate?.carrier ?? undefined,
       service: bought.selected_rate?.service ?? undefined,
       labelUrl: bought.postage_label?.label_url ?? null,

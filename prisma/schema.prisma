@@ -343,6 +343,12 @@ model Shipment {
   easypostShipmentId String
   easypostRateId     String?
   trackingCode       String?
+  // Filled in from EasyPost's tracker (webhook, or a refresh when the tracking page is viewed).
+  trackingUrl        String?
+  trackingDetail     String?
+  estDeliveryDate    DateTime?
+  trackingEvents     Json?
+  trackingUpdatedAt  DateTime?
   carrier            String?
   service            String?
   labelUrl           String?

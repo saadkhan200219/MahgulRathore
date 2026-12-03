@@ -128,6 +128,17 @@ export default function OrdersPage() {
                   )}
                 </div>
 
+                {order.status !== "CANCELLED" && order.paymentStatus === "PAID" && (
+                  <Button
+                    variant="outline-strong"
+                    size="lg"
+                    className="mt-4"
+                    render={<Link href={`${routes.orders}/${order.orderNumber}/tracking`} />}
+                  >
+                    Track package
+                  </Button>
+                )}
+
                 <ul className="m-0 mt-5 flex list-none flex-col gap-4 p-0">
                   {order.items.map((item) => (
                     <li key={item.id} className="flex items-center gap-4">
