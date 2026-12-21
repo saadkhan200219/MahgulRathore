@@ -151,15 +151,12 @@ export async function POST(req: NextRequest) {
 
     await markQuoteConsumed(quote.id);
 
+    // Everything from here talks to Stripe. If any of it fails, undo the two side effects above so
+    // the customer can simply press Pay again: reopen the quote and cancel the unpaid order.
+    try {
     // Get-or-create this user's Stripe Customer, and keep its address current for Stripe Tax.
     const user = await prisma.user.findUniqueOrThrow({ where: { id: auth.userId } });
-    let stripeCustomerId = user.stripeCustomerId;
-    if (!stripeCustomerId) {
-      const customer = await stripe.customers.create({ email: user.email, name: user.name });
-      stripeCustomerId = customer.id;
-      await prisma.user.update({ where: { id: user.id }, data: { stripeCustomerId } });
-    }
-    await stripe.customers.update(stripeCustomerId, {
+    const customerDetails = {
       name: address.fullName,
       phone: address.phone,
       address: {
@@ -170,7 +167,23 @@ export async function POST(req: NextRequest) {
         postal_code: address.postalCode ?? undefined,
         country: address.country,
       },
-    });
+    };
+    let stripeCustomerId = user.stripeCustomerId;
+    if (stripeCustomerId) {
+      try {
+        await stripe.customers.update(stripeCustomerId, customerDetails);
+      } catch (err) {
+        // The stored id may belong to a different Stripe mode (test vs live) or a deleted
+        // customer — Stripe then says it doesn't exist. Make a fresh one; anything else is real.
+        if ((err as { code?: string })?.code === "resource_missing") stripeCustomerId = null;
+        else throw err;
+      }
+    }
+    if (!stripeCustomerId) {
+      const customer = await stripe.customers.create({ email: user.email, ...customerDetails });
+      stripeCustomerId = customer.id;
+      await prisma.user.update({ where: { id: user.id }, data: { stripeCustomerId } });
+    }
 
     const session = await stripe.checkout.sessions.create({
       customer: stripeCustomerId,
@@ -214,6 +227,11 @@ export async function POST(req: NextRequest) {
     await prisma.order.update({ where: { id: order.id }, data: { stripeCheckoutSessionId: session.id } });
 
     return NextResponse.json({ url: session.url });
+    } catch (stripeErr) {
+      await prisma.shippingQuote.update({ where: { id: quote.id }, data: { status: quote.status } }).catch(() => {});
+      await prisma.order.update({ where: { id: order.id }, data: { status: "CANCELLED" } }).catch(() => {});
+      throw stripeErr;
+    }
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: err.issues }, { status: 400 });
