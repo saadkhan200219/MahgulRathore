@@ -12,7 +12,14 @@ async function verifyToken(token: string) {
   }
 }
 
-function redirectToLogin(req: NextRequest, pathname: string) {
+// No valid access cookie. If a refresh cookie exists the visitor is still logged in (the access
+// cookie only lives 15 minutes), so renew the session and come back; otherwise go to login.
+function redirectToLogin(req: NextRequest, pathname: string, hasValidToken = false) {
+  if (!hasValidToken && req.cookies.get("refreshToken")?.value) {
+    const refreshUrl = new URL("/api/auth/refresh", req.url);
+    refreshUrl.searchParams.set("next", pathname + req.nextUrl.search);
+    return NextResponse.redirect(refreshUrl);
+  }
   const loginUrl = new URL("/login", req.url);
   loginUrl.searchParams.set("redirect", pathname);
   return NextResponse.redirect(loginUrl);
@@ -26,7 +33,7 @@ export async function proxy(req: NextRequest) {
   // Protect /admin/*
   if (pathname.startsWith("/admin")) {
     if (!payload || payload.role !== "ADMIN") {
-      return redirectToLogin(req, pathname);
+      return redirectToLogin(req, pathname, !!payload);
     }
   }
 
