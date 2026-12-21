@@ -39,12 +39,18 @@ export default function CheckoutPage() {
   const [tax, setTax] = useState<TaxEstimate | null>(null);
   const [taxing, setTaxing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  // On a full page load the persisted cart is restored from localStorage only after hydration, so
+  // the first render (and its effects) sees an empty cart. Wait for the client before deciding the
+  // cart is empty — otherwise a refresh bounces the customer back to /cart.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const cartItems = useMemo(() => items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })), [items]);
   const subtotalCents = Math.round(items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100);
   const count = items.reduce((sum, i) => sum + i.quantity, 0);
 
   useEffect(() => {
+    if (!mounted) return;
     if (items.length === 0) {
       router.replace("/cart");
       return;
@@ -58,9 +64,9 @@ export default function CheckoutPage() {
       })
       .catch(() => toast.error("Failed to load your addresses"))
       .finally(() => setLoadingAddresses(false));
-    // Only run once on mount — the cart-emptiness redirect shouldn't re-trigger on every render.
+    // Runs once, when the client is ready — the cart-emptiness redirect shouldn't re-trigger on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mounted]);
 
   useEffect(() => {
     if (!selectedAddressId) return;
@@ -111,7 +117,7 @@ export default function CheckoutPage() {
     setSelectedAddressId(saved.id);
   };
 
-  if (items.length === 0) return null; // redirecting
+  if (!mounted || items.length === 0) return null; // waiting for the cart, or redirecting
 
   const currentStep = 1; // Shipping — Bag is done, Payment happens on Stripe's page.
 

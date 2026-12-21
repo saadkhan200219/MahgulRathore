@@ -64,6 +64,12 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     return;
   }
   if (order.paymentStatus === "PAID") return; // idempotent — Stripe may retry this event
+  // Never confirm an order whose money hasn't actually arrived (delayed payment methods fire this
+  // event while still "unpaid"). Checkout is card-only, so this is a safety net.
+  if (session.payment_status !== "paid") {
+    console.error(`Stripe webhook: session ${session.id} completed but payment_status=${session.payment_status}; order not confirmed`);
+    return;
+  }
 
   try {
     // Synchronous, DB-only, must not fail: confirm payment and move stock. Kept separate from
@@ -166,6 +172,8 @@ async function handleCheckoutExpired(session: Stripe.Checkout.Session) {
 async function handleChargeRefunded(charge: Stripe.Charge) {
   const paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
   if (!paymentIntentId) return;
+  // `charge.refunded` also fires for PARTIAL refunds; only a full refund means the order is refunded.
+  if (!charge.refunded) return;
 
   // Covers refunds issued directly in the Stripe Dashboard, not just the admin "Refund" button
   // (POST /api/admin/orders/[id]/refund), which sets this same field immediately for good UX.

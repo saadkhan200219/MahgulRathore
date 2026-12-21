@@ -175,6 +175,9 @@ export async function POST(req: NextRequest) {
     const session = await stripe.checkout.sessions.create({
       customer: stripeCustomerId,
       mode: "payment",
+      // Card only (Apple Pay / Google Pay are card wallets and still appear). Delayed-settlement
+      // methods such as bank debits would finish "unpaid" and could never confirm the order.
+      payment_method_types: ["card"],
       line_items: lineItems.map((li) => ({
         quantity: li.quantity,
         price_data: {
